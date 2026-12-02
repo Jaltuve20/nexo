@@ -27,6 +27,8 @@ object Store {
 
     fun total(c: Context): Double = entries(c).sum()
 
+    fun ultimo(c: Context): Double? = entries(c).lastOrNull()
+
     fun add(c: Context, v: Double) {
         val l = entries(c); l.add(v); save(c, l)
     }

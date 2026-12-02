@@ -6,15 +6,20 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.view.ContextThemeWrapper
 import android.graphics.*
-import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
 import android.text.InputType
+import android.text.SpannableString
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.*
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -27,10 +32,11 @@ class OverlayService : Service() {
     private var panel: LinearLayout? = null
     private var tvTotal: TextView? = null
     private var tvFalta: TextView? = null
+    private var tvUltimo: TextView? = null
     private var barra: BarView? = null
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun money(v: Double) = "S/ " + String.format(Locale.US, "%.2f", v)
+    private fun dp(v: Int) = Ui.dp(this, v)
+    private fun fmt(v: Double) = String.format(Locale.US, "%.2f", v)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -93,60 +99,100 @@ class OverlayService : Service() {
     }
 
     private fun abrirPanel() {
-        val p = LinearLayout(this).apply {
+        val c = ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault)
+
+        val p = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(16))
-            background = GradientDrawable().apply {
-                setColor(0xFF1C1C1C.toInt()); cornerRadius = dp(20).toFloat()
-            }
+            background = Ui.borderedCard(c, dp(28).toFloat())
+            setPadding(dp(22), dp(18), dp(22), dp(20))
         }
 
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(TextView(this).apply {
-            text = "Meta diaria: S/ 100"; setTextColor(Color.WHITE); textSize = 15f
-        }, LinearLayout.LayoutParams(0, WindowManager.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(TextView(this).apply {
-            text = "✕"; setTextColor(Color.WHITE); textSize = 20f; setPadding(dp(12), 0, 0, 0)
+        // Encabezado: logo + "Hoy" + cerrar
+        val head = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(ImageView(c).apply { setImageResource(R.drawable.logo) }, LinearLayout.LayoutParams(dp(30), dp(30)))
+        head.addView(TextView(c).apply {
+            text = "Hoy"; setTextColor(Ui.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(TextView(c).apply {
+            text = "✕"; setTextColor(Ui.MUTED); textSize = 16f; gravity = Gravity.CENTER
+            background = Ui.rounded(Ui.FIELD, dp(16).toFloat())
             setOnClickListener { cerrarPanel() }
-        })
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         p.addView(head)
 
-        tvTotal = TextView(this).apply { textSize = 32f; setTypeface(typeface, Typeface.BOLD) }
-        p.addView(tvTotal)
-        tvFalta = TextView(this).apply { setTextColor(0xFFBBBBBB.toInt()); textSize = 14f }
+        // Total
+        tvTotal = TextView(c).apply { textSize = 48f; typeface = Typeface.DEFAULT_BOLD }
+        p.addView(tvTotal, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        tvFalta = TextView(c).apply { setTextColor(Ui.MUTED); textSize = 14f }
         p.addView(tvFalta)
 
-        barra = BarView(this)
-        p.addView(barra, LinearLayout.LayoutParams(-1, dp(16)).apply { topMargin = dp(10); bottomMargin = dp(12) })
+        // Barra + marcas
+        barra = BarView(c)
+        p.addView(barra, LinearLayout.LayoutParams(-1, dp(14)).apply { topMargin = dp(14) })
+        val marcas = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+        fun marca(t: String, w: Float) = marcas.addView(TextView(c).apply {
+            text = t; setTextColor(Ui.MUTED); textSize = 11f
+        }, LinearLayout.LayoutParams(0, -2, w))
+        marca("0", 40f); marca("40", 40f); marca("80  ·  100", 20f)
+        p.addView(marcas, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
-        val input = EditText(this).apply {
-            hint = "Monto en soles"
-            setHintTextColor(0xFF888888.toInt()); setTextColor(Color.WHITE)
+        // Campo de monto + botón agregar
+        val input = EditText(c).apply {
+            hint = "0.00"
+            setHintTextColor(0xFF666666.toInt()); setTextColor(Ui.WHITE)
+            textSize = 22f; typeface = Typeface.DEFAULT_BOLD
+            background = null
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setSingleLine()
+            setPadding(dp(8), dp(12), dp(8), dp(12))
         }
-        val agregar = Button(this).apply {
-            text = "Agregar"
-            setOnClickListener {
-                val v = input.text.toString().replace(',', '.').toDoubleOrNull()
-                if (v != null && v > 0) {
-                    Store.add(this@OverlayService, v)
-                    input.setText("")
-                    refrescar()
-                }
+        val field = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rounded(Ui.FIELD, dp(18).toFloat())
+            setPadding(dp(16), 0, dp(8), 0)
+        }
+        field.addView(TextView(c).apply { text = "S/"; setTextColor(Ui.MUTED); textSize = 18f })
+        field.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val agregar = Ui.pill(c, "Agregar", Ui.gradient(dp(18).toFloat())) {
+            val v = input.text.toString().replace(',', '.').toDoubleOrNull()
+            if (v != null && v > 0) {
+                Store.add(this, v)
+                input.setText("")
+                refrescar()
             }
         }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(agregar)
-        p.addView(row)
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(field, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(agregar, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+        p.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
 
-        p.addView(Button(this).apply {
-            text = "Deshacer último"
+        // Atajos rápidos
+        val chips = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(5, 10, 20, 50).forEachIndexed { i, m ->
+            chips.addView(
+                Ui.pill(c, "+$m", Ui.rounded(Ui.FIELD, dp(14).toFloat()), Ui.WHITE, 15f) {
+                    Store.add(this, m.toDouble()); refrescar()
+                },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) }
+            )
+        }
+        p.addView(chips, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        // Pie: último + deshacer
+        val pie = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        tvUltimo = TextView(c).apply { setTextColor(Ui.MUTED); textSize = 13f }
+        pie.addView(tvUltimo, LinearLayout.LayoutParams(0, -2, 1f))
+        pie.addView(TextView(c).apply {
+            text = "Deshacer"; setTextColor(Ui.PINK); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(8), 0, dp(8))
             setOnClickListener { Store.undo(this@OverlayService); refrescar() }
         })
+        p.addView(pie, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
-        val w = min(resources.displayMetrics.widthPixels - dp(32), dp(340))
+        val w = min(resources.displayMetrics.widthPixels - dp(32), dp(360))
         val lp = WindowManager.LayoutParams(
             w, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -154,7 +200,7 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(90)
+            y = dp(80)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
         }
         panel = p
@@ -164,10 +210,13 @@ class OverlayService : Service() {
 
     private fun refrescar() {
         val t = Store.total(this)
-        val c = Store.color(t)
-        tvTotal?.text = money(t)
-        tvTotal?.setTextColor(c)
-        tvFalta?.text = if (t >= Store.META) "¡Meta cumplida! 🎉" else "Faltan " + money(Store.META - t)
+        val s = SpannableString("S/ " + fmt(t))
+        s.setSpan(RelativeSizeSpan(0.5f), 0, 3, 0)
+        tvTotal?.text = s
+        tvTotal?.setTextColor(Store.color(t))
+        tvFalta?.text = if (t >= Store.META) "¡Meta cumplida! 🎉" else "Faltan S/ " + fmt(Store.META - t) + " para tu meta de S/ 100"
+        val u = Store.ultimo(this)
+        tvUltimo?.text = if (u != null) "Último: S/ " + fmt(u) else "Aún no hay ingresos hoy"
         barra?.invalidate()
         bubble?.invalidate()
     }
@@ -201,30 +250,6 @@ class OverlayService : Service() {
             if (frac > 0f) canvas.drawArc(oval, -90f, 360f * frac, false, arc)
             val m = dp(8).toFloat()
             canvas.drawBitmap(logo, null, RectF(m, m, s - m, s - m), bmp)
-        }
-    }
-
-    // Barra con tramos rojo (0-40), amarillo (40-80) y verde (80-100)
-    inner class BarView(ctx: Context) : View(ctx) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val cols = intArrayOf(0xFFE53935.toInt(), 0xFFFDD835.toInt(), 0xFF43A047.toInt())
-        private val lims = floatArrayOf(0f, 40f, 80f, 100f)
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat(); val h = height.toFloat()
-            val t = Store.total(context).toFloat().coerceIn(0f, 100f)
-            val clip = Path().apply { addRoundRect(RectF(0f, 0f, w, h), h / 2, h / 2, Path.Direction.CW) }
-            canvas.save(); canvas.clipPath(clip)
-            for (i in 0..2) {
-                val l = lims[i] / 100f * w; val r = lims[i + 1] / 100f * w
-                p.color = cols[i]; p.alpha = 70
-                canvas.drawRect(l, 0f, r, h, p)
-                if (t > lims[i]) {
-                    p.alpha = 255
-                    canvas.drawRect(l, 0f, min(r, t / 100f * w), h, p)
-                }
-            }
-            canvas.restore()
         }
     }
 }
